@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-manrope);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-destructive: var(--destructive);
+}
+
+:root {
+  --background: #fafaf9;
+  --foreground: #17211e;
+  --card: #ffffff;
+  --card-foreground: #17211e;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f1e9;
+  --secondary-foreground: #273a35;
+  --muted: #f0f1ef;
+  --muted-foreground: #65716d;
+  --border: #e3e7e4;
+  --input: #d7ddda;
+  --destructive: #c23b3b;
+}
+
+.dark {
+  --background: #0c1210;
+  --foreground: #edf3f0;
+  --card: #121a17;
+  --card-foreground: #edf3f0;
+  --primary: #39b8a7;
+  --primary-foreground: #071411;
+  --secondary: #1b2622;
+  --secondary-foreground: #edf3f0;
+  --muted: #18211e;
+  --muted-foreground: #98a8a2;
+  --border: #28332f;
+  --input: #35423d;
+  --destructive: #e05b5b;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+}

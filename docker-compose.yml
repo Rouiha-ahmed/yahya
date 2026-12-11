@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: atlas_commerce
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas_dev_password
+      TZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - atlas_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas_commerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: node:24-alpine
+    profiles: ["app"]
+    working_dir: /app
+    command: >-
+      sh -c "corepack enable && pnpm install --frozen-lockfile &&
+      pnpm db:generate && pnpm db:deploy && pnpm dev"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://atlas:atlas_dev_password@postgres:5432/atlas_commerce?schema=public
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - atlas_node_modules:/app/node_modules
+      - atlas_auth_secrets:/app/.secrets
+      - atlas_uploads:/app/public/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  atlas_postgres_data:
+  atlas_node_modules:
+  atlas_auth_secrets:
+  atlas_uploads:
