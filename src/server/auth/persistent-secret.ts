@@ -24,6 +24,15 @@ function readSecret() {
 export function getPersistentAuthSecret() {
   if (cachedSecret) return cachedSecret;
 
+  const configuredSecret = process.env.NEXTAUTH_SECRET?.trim();
+  if (configuredSecret) {
+    if (configuredSecret.length < 32) {
+      throw new Error("NEXTAUTH_SECRET must contain at least 32 characters.");
+    }
+    cachedSecret = configuredSecret;
+    return cachedSecret;
+  }
+
   try {
     cachedSecret = readSecret();
     return cachedSecret;

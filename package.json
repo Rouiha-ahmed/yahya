@@ -24,6 +24,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:admin": "tsx prisma/seed-admin.ts",
+    "db:admin:reset-password": "tsx prisma/reset-admin-password.ts",
     "db:studio": "prisma studio",
     "check": "corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test && corepack pnpm build"
   },
@@ -42,6 +44,7 @@
     "next-auth": "4.24.15",
     "next-themes": "0.4.6",
     "pg": "8.23.1",
+    "prisma": "7.10.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-hook-form": "7.92.0",
@@ -49,6 +52,7 @@
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.1",
     "zod": "4.6.7",
+    "tsx": "4.23.15",
     "zustand": "5.1.0"
   },
   "devDependencies": {
@@ -66,9 +70,7 @@
     "postcss": "8.5.34",
     "prettier": "3.10.1",
     "prettier-plugin-tailwindcss": "0.8.1",
-    "prisma": "7.10.1",
     "tailwindcss": "4.3.5",
-    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   },

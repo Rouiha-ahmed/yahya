@@ -9,7 +9,11 @@ export async function getCurrentAdmin() {
   if (!session?.user?.id) return null;
 
   return db.user.findFirst({
-    where: { id: session.user.id, isActive: true },
+    where: {
+      id: session.user.id,
+      isActive: true,
+      roles: { some: {} },
+    },
     select: {
       id: true,
       name: true,

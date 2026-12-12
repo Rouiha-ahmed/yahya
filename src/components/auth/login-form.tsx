@@ -33,7 +33,11 @@ export function LoginForm() {
       return;
     }
     const callbackUrl = searchParams.get("callbackUrl");
-    router.replace(callbackUrl?.startsWith("/") ? callbackUrl : "/admin");
+    const destination =
+      callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
+        ? callbackUrl
+        : "/admin";
+    router.replace(destination);
     router.refresh();
   }
 

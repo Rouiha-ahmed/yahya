@@ -33,14 +33,16 @@ Open `http://localhost:3000` for the storefront and `/login` for administration.
 
 The `.env` file contains exactly four variables:
 
-| Variable              | Purpose                                                     |
-| --------------------- | ----------------------------------------------------------- |
-| `DATABASE_URL`        | PostgreSQL connection string                                |
-| `SEED_ADMIN_EMAIL`    | Initial development administrator email                     |
-| `SEED_ADMIN_PASSWORD` | Initial development administrator password (12+ characters) |
-| `SEED_ADMIN_NAME`     | Initial development administrator display name              |
+| Variable              | Purpose                                      |
+| --------------------- | -------------------------------------------- |
+| `DATABASE_URL`        | PostgreSQL connection string                 |
+| `SEED_ADMIN_EMAIL`    | Administrator initialization email           |
+| `SEED_ADMIN_PASSWORD` | Strong administrator initialization password |
+| `SEED_ADMIN_NAME`     | Administrator display name                   |
 
-Authentication signing material is stored in `.secrets/auth-secret`. On first startup the server securely creates this file with restrictive permissions; it is reused on every restart and is excluded from Git. Preserve this file across deployments. Request URLs are derived from incoming requests, so no canonical URL variable is required.
+Administrator passwords must contain at least 12 characters, uppercase and lowercase letters, and a number. Passwords shorter than 20 characters must also contain a special character. All passwords must fit within bcrypt's 72-byte input limit.
+
+The application remains compatible with the optional NextAuth v4 variables `NEXTAUTH_SECRET` and `NEXTAUTH_URL`. On Railway, set a persistent random `NEXTAUTH_SECRET` of at least 32 characters and set `NEXTAUTH_URL` to the public HTTPS application URL. If `NEXTAUTH_SECRET` is absent, signing material is stored in `.secrets/auth-secret`; this file is securely created with restrictive permissions and must be kept on persistent storage. Trusted proxy request headers provide the URL fallback when `NEXTAUTH_URL` is absent.
 
 ## Images
 
@@ -60,16 +62,47 @@ pnpm test:e2e
 
 E2E tests require a migrated, seeded PostgreSQL database. Install Chromium once with `pnpm exec playwright install chromium`.
 
+Unit tests never use `DATABASE_URL`. Database integration tests are skipped unless an isolated, disposable PostgreSQL database is explicitly supplied as `TEST_DATABASE_URL`; the test setup replaces `DATABASE_URL` with that value. Never point `TEST_DATABASE_URL` at production.
+
 ## Database workflow
 
 ```bash
 pnpm db:migrate
 pnpm db:deploy
 pnpm db:seed
+pnpm db:seed:admin
 pnpm db:studio
 ```
 
 Database migrations are forward-only. The integration-removal migration drops only retired integration queue tables and does not alter products, orders, customers, inventory, users, sessions, or administrator credentials.
+
+`pnpm db:seed` is development-only. Its administrator routine still refuses to run under `NODE_ENV=production`, and the full development seed also contains catalog and store demo data. Never run it as a production deployment command.
+
+## Railway administrator initialization
+
+Configure `DATABASE_URL`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, and `SEED_ADMIN_NAME` in Railway. `NEXTAUTH_SECRET` and `NEXTAUTH_URL` are supported and recommended there for stable sessions and a canonical HTTPS origin.
+
+Use this temporary Railway Pre-Deploy Command exactly once to apply migrations and initialize the first administrator:
+
+```bash
+pnpm db:deploy && pnpm db:seed:admin
+```
+
+The administrator command is idempotent. It creates only authorization records and one active `SUPER_ADMIN`; it never creates catalog, order, customer, store, or shipping data. If the email already belongs to a `SUPER_ADMIN`, the command leaves the account and password unchanged. If it belongs to a different user, the command fails instead of promoting that account.
+
+After successful initialization, replace the Railway Pre-Deploy Command with:
+
+```bash
+pnpm db:deploy
+```
+
+If an existing `SUPER_ADMIN` password is lost, change `SEED_ADMIN_PASSWORD` to the new strong value in Railway and run this separate, explicit one-off command. The confirmation argument prevents the reset script from being invoked accidentally:
+
+```bash
+pnpm db:admin:reset-password -- --confirm-email="$SEED_ADMIN_EMAIL"
+```
+
+The reset command only updates the password of an active account that already has `SUPER_ADMIN`. It does not create, promote, or reactivate an account. Remove the one-off command after it succeeds.
 
 ## Main routes
 
@@ -80,10 +113,10 @@ Database migrations are forward-only. The integration-removal migration drops on
 ## Deployment
 
 1. Provision PostgreSQL with backups and TLS.
-2. Supply the four `.env` variables at runtime.
-3. Mount persistent storage for `.secrets` and `public/uploads`.
+2. Supply the four required variables at runtime and, on Railway, the optional NextAuth variables described above.
+3. Mount persistent storage for `.secrets` when `NEXTAUTH_SECRET` is not configured, and for `public/uploads`.
 4. Run `pnpm install --frozen-lockfile`, `pnpm db:generate`, `pnpm build`, and `pnpm db:deploy`.
 5. Run `pnpm start` behind a trusted HTTPS reverse proxy and preserve forwarded host/protocol headers.
 6. Monitor `/api/health`, application logs, disk capacity, and database health.
 
-Do not run the development seed in production.
+Do not run the development seed in production. Use `pnpm db:seed:admin` only for controlled administrator initialization.

@@ -5,6 +5,7 @@ import { RoleName } from "../src/generated/prisma/enums";
 import { hashPassword } from "../src/server/auth/password";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "../src/server/auth/permissions";
 import { env } from "../src/server/env";
+import { readAdminCredentials } from "../src/server/env-schema";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
@@ -47,9 +48,10 @@ async function seedDevelopmentAdmin(roleIds: Map<RoleName, string>) {
     return;
   }
 
-  const email = env.SEED_ADMIN_EMAIL.trim().toLowerCase();
-  const password = env.SEED_ADMIN_PASSWORD;
-  const name = env.SEED_ADMIN_NAME.trim();
+  const credentials = readAdminCredentials();
+  const email = credentials.SEED_ADMIN_EMAIL;
+  const password = credentials.SEED_ADMIN_PASSWORD;
+  const name = credentials.SEED_ADMIN_NAME;
 
   const user = await db.user.upsert({
     where: { email },

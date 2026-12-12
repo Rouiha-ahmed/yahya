@@ -29,6 +29,7 @@ function requestIp(request: {
 export const authOptions: NextAuthOptions = {
   secret: getPersistentAuthSecret(),
   session: { strategy: "jwt", maxAge: 8 * 60 * 60 },
+  useSecureCookies: process.env.NODE_ENV === "production",
   pages: { signIn: "/login", error: "/login" },
   providers: [
     CredentialsProvider({
@@ -58,10 +59,11 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
+        const passwordMatches = user?.passwordHash
+          ? await verifyPassword(password, user.passwordHash)
+          : false;
         const valid = Boolean(
-          user?.isActive &&
-          user.passwordHash &&
-          (await verifyPassword(password, user.passwordHash)),
+          user?.isActive && user.roles.length > 0 && passwordMatches,
         );
         await recordLoginAttempt(email, ip, valid);
         if (!valid || !user) return null;
