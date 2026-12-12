@@ -46,14 +46,27 @@ test("catalog to checkout to shipment persists and deducts stock once", async ({
   await page.getByLabel("Nom du produit").fill(`Produit E2E ${suffix}`);
   await page.getByLabel("Slug").fill(slug);
   await page.getByLabel("SKU").fill(sku);
-  await page.getByLabel("Catégorie").selectOption({ label: categoryName });
   await page
-    .getByLabel("Description", { exact: true })
-    .fill("Produit créé par le parcours E2E.");
+    .getByLabel("Catégorie racine")
+    .selectOption({ label: categoryName });
+  await page.getByLabel("Description", { exact: true }).fill("Court");
   await page.getByLabel("Prix normal (MAD)").fill("199.00");
   await page.getByLabel("Coût d’achat").fill("80.00");
   await page.getByLabel("Stock", { exact: true }).fill("5");
   await page.getByLabel("Statut").selectOption("ACTIVE");
+  await page.getByRole("button", { name: "Créer le produit" }).click();
+  await expect(
+    page
+      .getByText("La description doit contenir au moins 10 caractères.")
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByLabel("Nom du produit")).toHaveValue(
+    `Produit E2E ${suffix}`,
+  );
+  await expect(page.getByLabel("Stock", { exact: true })).toHaveValue("5");
+  await page
+    .getByLabel("Description", { exact: true })
+    .fill("Produit créé par le parcours E2E.");
   await page.getByRole("button", { name: "Créer le produit" }).click();
   await expect(page).toHaveURL(/\/admin\/products\/.+/);
 

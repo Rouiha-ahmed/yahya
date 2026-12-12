@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
@@ -16,9 +17,32 @@ import {
 export type ProductActionState = {
   error?: string;
   fieldErrors?: Record<string, string[]>;
+  values?: ProductFormValues;
+  attempt?: number;
 };
 
-function values(formData: FormData) {
+export type ProductFormValues = {
+  id?: string;
+  name: string;
+  slug?: string;
+  sku: string;
+  barcode?: string;
+  description: string;
+  shortDescription?: string;
+  categoryIds: string[];
+  regularPrice: string;
+  salePrice: string;
+  purchaseCost: string;
+  stockQuantity: string;
+  lowStockThreshold: string;
+  weightGrams?: string;
+  status: string;
+  isFeatured: boolean;
+  imageUrls: string[];
+  variants: string;
+};
+
+function values(formData: FormData): ProductFormValues {
   const imageUrls = [
     ...new Set(
       String(formData.get("imageUrls") ?? "")
@@ -43,30 +67,53 @@ function values(formData: FormData) {
     salePrice: String(formData.get("salePrice") ?? ""),
     purchaseCost: String(formData.get("purchaseCost") ?? ""),
     stockQuantity: String(formData.get("stockQuantity") ?? "0"),
-    lowStockThreshold: String(formData.get("lowStockThreshold") ?? "5"),
+    lowStockThreshold:
+      String(formData.get("lowStockThreshold") ?? "").trim() || "5",
     weightGrams: String(formData.get("weightGrams") ?? "") || undefined,
     status: String(formData.get("status") ?? "DRAFT"),
     isFeatured: formData.get("isFeatured") === "on",
     imageUrls,
-    variants: parseVariantLines(String(formData.get("variants") ?? "")),
+    variants: String(formData.get("variants") ?? ""),
+  };
+}
+
+function invalidState(
+  previousState: ProductActionState,
+  submittedValues: ProductFormValues,
+  fieldErrors: Record<string, string[]>,
+  error = "Vérifiez les champs indiqués ci-dessous.",
+): ProductActionState {
+  return {
+    error,
+    fieldErrors,
+    values: submittedValues,
+    attempt: (previousState.attempt ?? 0) + 1,
   };
 }
 
 export async function saveProductAction(
-  _state: ProductActionState,
+  previousState: ProductActionState,
   formData: FormData,
 ): Promise<ProductActionState> {
   const actor = await requirePermission(PERMISSIONS.PRODUCTS_WRITE);
-  const parsed = productFormSchema.safeParse(values(formData));
+  const submittedValues = values(formData);
+  const parsed = productFormSchema.safeParse({
+    ...submittedValues,
+    variants: parseVariantLines(submittedValues.variants),
+  });
   if (!parsed.success) {
-    return {
-      error: "Vérifiez les champs du produit.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
-    };
+    return invalidState(
+      previousState,
+      submittedValues,
+      parsed.error.flatten().fieldErrors,
+    );
   }
   const input = parsed.data;
   const slug = slugify(input.slug || input.name);
-  if (!slug) return { error: "Le slug du produit est invalide." };
+  if (!slug)
+    return invalidState(previousState, submittedValues, {
+      slug: ["Le slug du produit est invalide."],
+    });
   const previousImageUrls = input.id
     ? (
         await db.productImage.findMany({
@@ -82,7 +129,9 @@ export async function saveProductAction(
       select: { id: true, parentId: true, isActive: true },
     });
     if (categories.length !== input.categoryIds.length)
-      return { error: "Une catégorie sélectionnée n’existe plus." };
+      return invalidState(previousState, submittedValues, {
+        categoryIds: ["Une catégorie sélectionnée n’existe plus."],
+      });
     const allCategories = await db.category.findMany({
       select: { id: true, parentId: true, isActive: true },
     });
@@ -94,17 +143,60 @@ export async function saveProductAction(
       let current: typeof selected | undefined = selected;
       while (current) {
         if (!current.isActive)
-          return {
-            error:
+          return invalidState(previousState, submittedValues, {
+            categoryIds: [
               "Les produits ne peuvent être associés qu’à des branches actives.",
-          };
+            ],
+          });
         if (visited.has(current.id))
-          return { error: "La hiérarchie des catégories est invalide." };
+          return invalidState(previousState, submittedValues, {
+            categoryIds: ["La hiérarchie des catégories est invalide."],
+          });
         visited.add(current.id);
         current = current.parentId ? byId.get(current.parentId) : undefined;
       }
     }
   }
+
+  const productConflicts = await db.product.findMany({
+    where: {
+      ...(input.id ? { id: { not: input.id } } : {}),
+      OR: [
+        { sku: input.sku },
+        { slug },
+        ...(input.barcode ? [{ barcode: input.barcode }] : []),
+      ],
+    },
+    select: { sku: true, slug: true, barcode: true },
+    take: 3,
+  });
+  const uniqueErrors: Record<string, string[]> = {};
+  if (productConflicts.some((product) => product.sku === input.sku))
+    uniqueErrors.sku = ["Ce SKU est déjà utilisé."];
+  if (productConflicts.some((product) => product.slug === slug))
+    uniqueErrors.slug = ["Ce slug est déjà utilisé."];
+  if (
+    input.barcode &&
+    productConflicts.some((product) => product.barcode === input.barcode)
+  )
+    uniqueErrors.barcode = ["Ce code-barres est déjà utilisé."];
+
+  const variantSkus = input.variants.map((variant) => variant.sku);
+  if (variantSkus.length) {
+    const conflictingVariant = await db.productVariant.findFirst({
+      where: {
+        sku: { in: variantSkus },
+        ...(input.id ? { productId: { not: input.id } } : {}),
+      },
+      select: { sku: true },
+    });
+    if (conflictingVariant)
+      uniqueErrors.variants = [
+        `Le SKU de variante ${conflictingVariant.sku} est déjà utilisé.`,
+      ];
+  }
+  if (Object.keys(uniqueErrors).length)
+    return invalidState(previousState, submittedValues, uniqueErrors);
 
   try {
     const product = await db.$transaction(async (tx) => {
@@ -204,11 +296,34 @@ export async function saveProductAction(
   } catch (error) {
     if (error instanceof Error && error.message === "NEXT_REDIRECT")
       throw error;
-    const message =
-      error instanceof Error && error.message.includes("Unique constraint")
-        ? "Le SKU, le slug ou le code-barres existe déjà."
-        : "Impossible d’enregistrer le produit.";
-    return { error: message };
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const target = Array.isArray(error.meta?.target)
+        ? error.meta.target.map(String)
+        : [String(error.meta?.target ?? "")];
+      const fieldErrors: Record<string, string[]> = {};
+      if (target.some((field) => field.includes("sku")))
+        fieldErrors.sku = ["Ce SKU est déjà utilisé."];
+      if (target.some((field) => field.includes("slug")))
+        fieldErrors.slug = ["Ce slug est déjà utilisé."];
+      if (target.some((field) => field.includes("barcode")))
+        fieldErrors.barcode = ["Ce code-barres est déjà utilisé."];
+      return invalidState(
+        previousState,
+        submittedValues,
+        Object.keys(fieldErrors).length
+          ? fieldErrors
+          : { sku: ["Ce SKU ou un SKU de variante est déjà utilisé."] },
+      );
+    }
+    return invalidState(
+      previousState,
+      submittedValues,
+      {},
+      "Impossible d’enregistrer le produit.",
+    );
   }
 }
 

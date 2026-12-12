@@ -13,12 +13,14 @@ export function ImageUploadField({
   label = "Images du produit",
   multiple = true,
   scope = "products",
+  validationError,
 }: {
   initialUrls: string[];
   name?: string;
   label?: string;
   multiple?: boolean;
   scope?: "products" | "categories";
+  validationError?: string;
 }) {
   const [urls, setUrls] = useState(initialUrls);
   const [uploading, setUploading] = useState(false);
@@ -142,6 +144,8 @@ export function ImageUploadField({
           accept="image/jpeg,image/png,image/webp,image/avif"
           multiple={multiple}
           disabled={uploading}
+          aria-invalid={Boolean(validationError)}
+          aria-describedby={validationError ? `${name}-error` : undefined}
           onChange={(event) => void upload(event.target.files)}
         />
         <Button
@@ -159,6 +163,15 @@ export function ImageUploadField({
         </Button>
       </div>
       {error && <p className="text-destructive text-sm">{error}</p>}
+      {validationError && (
+        <p
+          id={`${name}-error`}
+          className="text-destructive text-sm"
+          role="alert"
+        >
+          {validationError}
+        </p>
+      )}
       <p className="text-muted-foreground text-xs">
         JPG, PNG, WebP ou AVIF, 8 Mo maximum. Les fichiers sont conservés dans
         le stockage persistant du serveur.

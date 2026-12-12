@@ -31,10 +31,12 @@ export function ProductCategorySelector({
   categories,
   initialCategoryIds,
   initialPrimaryId,
+  validationError,
 }: {
   categories: ProductCategoryOption[];
   initialCategoryIds: string[];
   initialPrimaryId?: string | null;
+  validationError?: string;
 }) {
   const byId = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
@@ -104,6 +106,11 @@ export function ProductCategorySelector({
             <Select
               id={`category-level-${index}`}
               value={level.selected}
+              required={index === 0}
+              aria-invalid={Boolean(validationError)}
+              aria-describedby={
+                validationError ? "categoryIds-error" : undefined
+              }
               onChange={(event) => {
                 const next = event.target.value || level.parentId;
                 setPrimaryId(next);
@@ -130,6 +137,15 @@ export function ProductCategorySelector({
       {primaryId && (
         <p className="text-primary text-xs font-medium">
           Chemin principal : /{byId.get(primaryId)?.path}
+        </p>
+      )}
+      {validationError && (
+        <p
+          id="categoryIds-error"
+          className="text-destructive text-sm"
+          role="alert"
+        >
+          {validationError}
         </p>
       )}
       <details className="rounded-xl border p-4">
