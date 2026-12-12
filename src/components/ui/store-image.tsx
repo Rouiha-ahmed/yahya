@@ -1,14 +1,15 @@
-/* eslint-disable @next/next/no-img-element */
-import type { ComponentProps } from "react";
+"use client";
+
+import Image, { type ImageProps } from "next/image";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 type StoreImageProps = Omit<
-  ComponentProps<"img">,
-  "src" | "alt" | "loading" | "fetchPriority"
+  ImageProps,
+  "src" | "alt" | "loading" | "priority"
 > & {
   src: string;
   alt: string;
-  fill?: boolean;
   priority?: boolean;
 };
 
@@ -20,13 +21,21 @@ export function StoreImage({
   className,
   ...props
 }: StoreImageProps) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const failed = failedSource === src;
+
+  const resolvedSource = failed ? "/image-placeholder.svg" : src;
+  const isRemote = /^https?:\/\//i.test(resolvedSource);
+
   return (
-    <img
+    <Image
       {...props}
-      src={src}
+      src={resolvedSource}
       alt={alt}
-      loading={priority ? "eager" : "lazy"}
-      fetchPriority={priority ? "high" : "auto"}
+      fill={fill}
+      priority={priority}
+      unoptimized={failed || isRemote || props.unoptimized}
+      onError={() => setFailedSource(src)}
       className={cn(fill && "absolute inset-0 size-full", className)}
     />
   );

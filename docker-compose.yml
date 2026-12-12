@@ -34,7 +34,7 @@ services:
       - .:/app
       - atlas_node_modules:/app/node_modules
       - atlas_auth_secrets:/app/.secrets
-      - atlas_uploads:/app/public/uploads
+      - atlas_uploads:/app/.data
     depends_on:
       postgres:
         condition: service_healthy

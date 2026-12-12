@@ -5,6 +5,7 @@ import { categoryFormSchema, slugify } from "@/validators/product";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
 import { db } from "@/server/db";
+import { deleteMediaIfUnreferenced } from "@/server/media/cleanup";
 import {
   categoryNeedsReassignment,
   isReservedCategoryRootSlug,
@@ -162,6 +163,9 @@ export async function updateCategoryAction(
         },
       }),
     ]);
+    if (current.imageUrl && current.imageUrl !== (input.imageUrl || null)) {
+      await Promise.allSettled([deleteMediaIfUnreferenced(current.imageUrl)]);
+    }
     refreshCategoryViews();
     return { success: "Catégorie mise à jour." };
   } catch {
@@ -313,6 +317,9 @@ export async function deleteCategoryAction(
       },
     });
   });
+  if (category.imageUrl) {
+    await Promise.allSettled([deleteMediaIfUnreferenced(category.imageUrl)]);
+  }
   refreshCategoryViews();
   return { success: "Catégorie supprimée en toute sécurité." };
 }

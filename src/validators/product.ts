@@ -11,7 +11,11 @@ const webUrl = z
 
 const storedImageUrl = z.union([
   webUrl,
-  z.string().regex(/^\/uploads\/(?:products|categories)\/[a-zA-Z0-9._-]+$/),
+  z
+    .string()
+    .regex(
+      /^\/(?:api\/media\/[a-zA-Z0-9._-]+|uploads\/(?:products|categories)\/[a-zA-Z0-9._-]+)$/,
+    ),
 ]);
 
 const money = z

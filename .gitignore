@@ -9,6 +9,7 @@ test-results
 .env.*.local
 !.env.example
 .secrets/
+.data/
 public/uploads/*
 !public/uploads/.gitkeep
 *.log

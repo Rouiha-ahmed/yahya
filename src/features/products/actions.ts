@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/server/db";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
+import { deleteMediaIfUnreferenced } from "@/server/media/cleanup";
+import { mediaFilenameFromUrl } from "@/server/media/storage";
 import {
   parseVariantLines,
   productFormSchema,
@@ -17,10 +19,14 @@ export type ProductActionState = {
 };
 
 function values(formData: FormData) {
-  const imageUrls = String(formData.get("imageUrls") ?? "")
-    .split("\n")
-    .map((url) => url.trim())
-    .filter(Boolean);
+  const imageUrls = [
+    ...new Set(
+      String(formData.get("imageUrls") ?? "")
+        .split("\n")
+        .map((url) => url.trim())
+        .filter(Boolean),
+    ),
+  ];
   return {
     id: String(formData.get("id") || "") || undefined,
     name: String(formData.get("name") ?? ""),
@@ -61,6 +67,14 @@ export async function saveProductAction(
   const input = parsed.data;
   const slug = slugify(input.slug || input.name);
   if (!slug) return { error: "Le slug du produit est invalide." };
+  const previousImageUrls = input.id
+    ? (
+        await db.productImage.findMany({
+          where: { productId: input.id },
+          select: { url: true },
+        })
+      ).map(({ url }) => url)
+    : [];
 
   if (input.categoryIds.length) {
     const categories = await db.category.findMany({
@@ -137,7 +151,8 @@ export async function saveProductAction(
           data: input.imageUrls.map((url, sortOrder) => ({
             productId: saved.id,
             url,
-            storageKey: `image-${saved.id}-${sortOrder}`,
+            storageKey:
+              mediaFilenameFromUrl(url) ?? `image-${saved.id}-${sortOrder}`,
             altText: saved.name,
             sortOrder,
           })),
@@ -176,6 +191,11 @@ export async function saveProductAction(
       });
       return saved;
     });
+    await Promise.allSettled(
+      previousImageUrls
+        .filter((url) => !input.imageUrls.includes(url))
+        .map((url) => deleteMediaIfUnreferenced(url)),
+    );
     revalidatePath("/");
     revalidatePath("/", "layout");
     revalidatePath("/products");

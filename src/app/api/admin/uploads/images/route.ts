@@ -1,19 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { authorizeApi } from "@/server/auth/api-guard";
 import { PERMISSIONS } from "@/server/auth/permissions";
+import { deleteMediaIfUnreferenced } from "@/server/media/cleanup";
+import {
+  MAX_IMAGE_BYTES,
+  MediaValidationError,
+  storeUploadedImage,
+} from "@/server/media/storage";
 
 export const runtime = "nodejs";
-
-const MAX_FILE_SIZE = 8 * 1024 * 1024;
-const EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/avif": "avif",
-};
 
 export async function POST(request: Request) {
   if (!(await authorizeApi(PERMISSIONS.PRODUCTS_WRITE))) {
@@ -31,28 +26,61 @@ export async function POST(request: Request) {
     );
   }
 
-  const extension = EXTENSIONS[file.type];
-  if (!extension || file.size === 0 || file.size > MAX_FILE_SIZE) {
+  if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
     return NextResponse.json(
       { error: "Utilisez une image JPG, PNG, WebP ou AVIF de 8 Mo maximum." },
       { status: 400 },
     );
   }
 
-  const directory = join(process.cwd(), "public", "uploads", scope);
-  await mkdir(directory, { recursive: true, mode: 0o755 });
-  const filename = `${Date.now()}-${randomUUID()}.${extension}`;
-  await writeFile(
-    join(directory, filename),
-    Buffer.from(await file.arrayBuffer()),
-    {
-      flag: "wx",
-      mode: 0o644,
-    },
-  );
+  try {
+    const stored = await storeUploadedImage(
+      Buffer.from(await file.arrayBuffer()),
+      scope,
+    );
+    return NextResponse.json(stored, { status: 201 });
+  } catch (error) {
+    if (error instanceof MediaValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error("Image upload failed without exposing file contents.");
+    return NextResponse.json(
+      { error: "Impossible de stocker l’image." },
+      { status: 500 },
+    );
+  }
+}
 
-  return NextResponse.json(
-    { url: `/uploads/${scope}/${filename}` },
-    { status: 201 },
-  );
+export async function DELETE(request: Request) {
+  if (!(await authorizeApi(PERMISSIONS.PRODUCTS_WRITE))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const url = new URL(request.url).searchParams.get("url")?.trim();
+  if (!url) {
+    return NextResponse.json(
+      { error: "URL d’image manquante." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const result = await deleteMediaIfUnreferenced(url);
+    if (result.referenced) {
+      return NextResponse.json(
+        { error: "Cette image est encore utilisée." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ deleted: result.deleted });
+  } catch (error) {
+    if (error instanceof MediaValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error("Image deletion failed without exposing storage paths.");
+    return NextResponse.json(
+      { error: "Impossible de supprimer l’image." },
+      { status: 500 },
+    );
+  }
 }

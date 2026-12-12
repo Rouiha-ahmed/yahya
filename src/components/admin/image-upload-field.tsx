@@ -5,6 +5,7 @@ import { ImagePlus, LoaderCircle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StoreImage } from "@/components/ui/store-image";
 
 export function ImageUploadField({
   initialUrls,
@@ -23,13 +24,42 @@ export function ImageUploadField({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string>();
   const fileRef = useRef<HTMLInputElement>(null);
+  const uploadedUrls = useRef(new Set<string>());
+
+  async function deleteTemporaryUpload(url: string) {
+    const response = await fetch(
+      `/api/admin/uploads/images?url=${encodeURIComponent(url)}`,
+      { method: "DELETE" },
+    );
+    if (!response.ok) {
+      const result = (await response.json()) as { error?: string };
+      throw new Error(result.error ?? "Impossible de supprimer l’image.");
+    }
+    uploadedUrls.current.delete(url);
+  }
+
+  async function removeImage(index: number) {
+    const url = urls[index];
+    if (!url) return;
+    setError(undefined);
+    try {
+      if (uploadedUrls.current.has(url)) await deleteTemporaryUpload(url);
+      setUrls((current) => current.filter((_, item) => item !== index));
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "Impossible de supprimer l’image.",
+      );
+    }
+  }
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setUploading(true);
     setError(undefined);
+    const uploaded: string[] = [];
     try {
-      const uploaded: string[] = [];
       for (const file of Array.from(files)) {
         const body = new FormData();
         body.set("file", file);
@@ -48,12 +78,22 @@ export function ImageUploadField({
           throw new Error(result.error ?? "Échec de l’import de l’image.");
         }
         uploaded.push(result.url);
+        uploadedUrls.current.add(result.url);
+      }
+      if (!multiple) {
+        const replacedTemporaryUrls = urls.filter((url) =>
+          uploadedUrls.current.has(url),
+        );
+        await Promise.all(replacedTemporaryUrls.map(deleteTemporaryUpload));
       }
       setUrls((current) =>
         multiple ? [...current, ...uploaded] : uploaded.slice(-1),
       );
       if (fileRef.current) fileRef.current.value = "";
     } catch (uploadError) {
+      await Promise.allSettled(
+        uploaded.map((url) => deleteTemporaryUpload(url)),
+      );
       setError(
         uploadError instanceof Error
           ? uploadError.message
@@ -74,10 +114,11 @@ export function ImageUploadField({
             key={`${url}-${index}`}
             className="bg-muted relative aspect-square overflow-hidden rounded-xl border"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <StoreImage
               src={url}
               alt={`${label} ${index + 1}`}
+              fill
+              sizes="(max-width: 640px) 50vw, 200px"
               className="size-full object-cover"
             />
             <Button
@@ -86,11 +127,7 @@ export function ImageUploadField({
               size="icon"
               className="absolute top-2 right-2 size-8"
               aria-label={`Supprimer l’image ${index + 1}`}
-              onClick={() =>
-                setUrls((current) =>
-                  current.filter((_, item) => item !== index),
-                )
-              }
+              onClick={() => void removeImage(index)}
             >
               <Trash2 className="size-4" />
             </Button>

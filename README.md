@@ -46,9 +46,11 @@ The application remains compatible with the optional NextAuth v4 variables `NEXT
 
 ## Images
 
-Authenticated administrators upload JPG, PNG, WebP, or AVIF files through `/api/admin/uploads/images`. Files are stored under `public/uploads`, which is excluded from Git. Existing remote image URLs remain readable, so changing storage does not invalidate product or category records.
+Authenticated administrators upload JPG, PNG, WebP, or AVIF files through `/api/admin/uploads/images`. The server validates and decodes the image, strips unsafe embedded data by re-encoding it, generates a unique filename, and serves it publicly from `/api/media/[filename]`. The public route returns the correct content type, immutable caching headers, and `nosniff`; storefront images fall back to `/image-placeholder.svg` if media is missing.
 
-Both `.secrets` and `public/uploads` require persistent storage in production. Back them up with PostgreSQL. When containerizing the application, mount persistent volumes at `/app/.secrets` and `/app/public/uploads`.
+On Railway, attach one persistent volume to the application service at `/data`. Railway automatically supplies `RAILWAY_VOLUME_MOUNT_PATH=/data`, and uploaded files are stored under `/data/uploads`. Do not add that variable manually. Volumes are available only at runtime, so uploads and media audits must not run as build or pre-deploy commands.
+
+For local development, the fallback location is `.data/uploads`. Docker Compose persists it through the `atlas_uploads` volume mounted at `/app/.data`. Existing remote URLs and legacy `/uploads/products/...` or `/uploads/categories/...` records remain readable when their underlying files still exist, but files already lost from an ephemeral deployment must be uploaded again.
 
 ## Quality commands
 
@@ -114,7 +116,7 @@ The reset command only updates the password of an active account that already ha
 
 1. Provision PostgreSQL with backups and TLS.
 2. Supply the four required variables at runtime and, on Railway, the optional NextAuth variables described above.
-3. Mount persistent storage for `.secrets` when `NEXTAUTH_SECRET` is not configured, and for `public/uploads`.
+3. On Railway, attach the application volume at `/data`. For other containers, persist `.data`; also persist `.secrets` when `NEXTAUTH_SECRET` is not configured.
 4. Run `pnpm install --frozen-lockfile`, `pnpm db:generate`, `pnpm build`, and `pnpm db:deploy`.
 5. Run `pnpm start` behind a trusted HTTPS reverse proxy and preserve forwarded host/protocol headers.
 6. Monitor `/api/health`, application logs, disk capacity, and database health.
