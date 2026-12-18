@@ -9,11 +9,18 @@ export type ProductCardValue = {
   regularPrice: number;
   salePrice: number | null;
   stockQuantity: number;
+  variants?: Array<{ stockQuantity: number }>;
   images: Array<{ url: string; altText: string | null }>;
 };
 
 export function ProductCard({ product }: { product: ProductCardValue }) {
   const image = product.images[0];
+  const availableStock = product.variants?.length
+    ? product.variants.reduce(
+        (total, variant) => total + variant.stockQuantity,
+        0,
+      )
+    : product.stockQuantity;
   return (
     <Link
       href={`/products/${product.slug}`}
@@ -38,7 +45,7 @@ export function ProductCard({ product }: { product: ProductCardValue }) {
             Promotion
           </Badge>
         )}
-        {product.stockQuantity <= 0 && (
+        {availableStock <= 0 && (
           <Badge className="bg-foreground text-background absolute top-3 right-3">
             Épuisé
           </Badge>

@@ -52,6 +52,26 @@ On Railway, attach one persistent volume to the application service at `/data`. 
 
 For local development, the fallback location is `.data/uploads`. Docker Compose persists it through the `atlas_uploads` volume mounted at `/app/.data`. Existing remote URLs and legacy `/uploads/products/...` or `/uploads/categories/...` records remain readable when their underlying files still exist, but files already lost from an ephemeral deployment must be uploaded again.
 
+## Marketing pixels and consent
+
+Authorized administrators manage Meta and TikTok Pixel IDs at `/admin/settings/analytics-pixels`. Multiple IDs can be stored per platform and activated independently. Only active public IDs reach the storefront; no tracking code or credentials are accepted.
+
+The storefront loads the official Meta and TikTok browser SDKs only after the visitor accepts marketing cookies. Visitors can reopen “Confidentialité” at any time to withdraw consent. The integration tracks page views, product views, searches, additions to cart, checkout starts, and successful orders. Cash on Delivery orders generate `Purchase` only after PostgreSQL has accepted the order, without changing its unpaid status. Purchase IDs are retained in browser storage to suppress confirmation-page refresh duplicates.
+
+Deploy the accompanying migration before starting the new application version:
+
+```bash
+pnpm db:deploy
+```
+
+Use Meta Pixel Helper and TikTok Pixel Helper with marketing consent accepted to inspect browser events. With consent refused, neither vendor SDK should appear in the network panel.
+
+## Product order, deletion, and shipping cities
+
+Administrators can use `/admin/products?mode=order` to save one global product order. The storefront uses that order by default on the homepage, catalog, category pages, and related-product sections; explicit newest and price sorting remain available. New and duplicated products are appended to the end of the order.
+
+Product deletion is history-aware: products referenced by orders, inventory movements, stock reservations, variant histories, or reviews are archived and removed from the storefront. Only products with no historical dependency are permanently deleted, and uploaded media is removed only when no other record references it. Shipping cities can be edited, activated, deactivated, and deleted from `/admin/shipping`; a city used by an existing order is archived instead of being removed.
+
 ## Quality commands
 
 ```bash
@@ -110,7 +130,7 @@ The reset command only updates the password of an active account that already ha
 
 - Storefront: `/`, `/products`, `/products/[slug]`, `/cart`, `/checkout`, `/track-order`
 - Admin: `/admin`, `/admin/products`, `/admin/categories`, `/admin/orders`, `/admin/customers`, `/admin/inventory`
-- Configuration: `/admin/settings`, `/admin/store-design`, `/admin/shipping`
+- Configuration: `/admin/settings`, `/admin/settings/analytics-pixels`, `/admin/store-design`, `/admin/shipping`
 
 ## Deployment
 

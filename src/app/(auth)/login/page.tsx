@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { LoginForm } from "@/components/auth/login-form";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import {
   Card,
   CardContent,
@@ -25,9 +26,12 @@ export default async function LoginPage() {
     <main className="bg-muted/50 flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-xl shadow-black/5">
         <CardHeader className="pb-4 text-center">
-          <div className="bg-primary font-display text-primary-foreground mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl text-lg font-extrabold">
-            A
-          </div>
+          <BrandLogo
+            surface="theme"
+            eager
+            sizes="176px"
+            className="mx-auto mb-3 w-44"
+          />
           <CardTitle className="font-display text-2xl">
             Espace administration
           </CardTitle>

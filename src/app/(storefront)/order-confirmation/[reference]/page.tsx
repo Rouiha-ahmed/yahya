@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { db } from "@/server/db";
 import { formatMoney } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
+import { PurchaseEvent } from "@/components/storefront/analytics-events";
 
 export default async function OrderConfirmationPage({
   params,
@@ -17,13 +18,42 @@ export default async function OrderConfirmationPage({
       reference: true,
       customerName: true,
       totalAmount: true,
+      currency: true,
       city: true,
       status: true,
+      items: {
+        select: {
+          productId: true,
+          variantId: true,
+          productNameSnapshot: true,
+          quantity: true,
+          unitPriceAmount: true,
+          product: {
+            select: { category: { select: { name: true } } },
+          },
+        },
+      },
     },
   });
   if (!order) notFound();
   return (
     <section className="mx-auto max-w-2xl px-4 py-24 text-center">
+      {order.status !== "CANCELLED" && order.status !== "RETURNED" && (
+        <PurchaseEvent
+          orderId={order.reference}
+          event={{
+            currency: order.currency,
+            value: order.totalAmount / 100,
+            items: order.items.map((item) => ({
+              id: item.productId ?? item.variantId ?? item.productNameSnapshot,
+              name: item.productNameSnapshot,
+              category: item.product?.category?.name,
+              quantity: item.quantity,
+              unitPrice: item.unitPriceAmount / 100,
+            })),
+          }}
+        />
+      )}
       <CheckCircle2 className="text-primary mx-auto size-16" />
       <p className="text-primary mt-6 text-xs font-bold tracking-[0.2em] uppercase">
         Commande confirmée

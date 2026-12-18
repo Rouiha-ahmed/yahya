@@ -16,11 +16,13 @@ import {
   MessageSquareText,
   Package,
   Palette,
+  ScanLine,
   Settings,
   ShoppingBasket,
   Truck,
   Users,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn } from "@/lib/utils";
 
 const navigation = [
@@ -37,6 +39,11 @@ const navigation = [
   { label: "Design boutique", href: "/admin/store-design", icon: Palette },
   { label: "Utilisateurs et rôles", href: "/admin/users", icon: Users },
   { label: "Paramètres", href: "/admin/settings", icon: Settings },
+  {
+    label: "Analytiques et Pixels",
+    href: "/admin/settings/analytics-pixels",
+    icon: ScanLine,
+  },
   { label: "Journal d’activité", href: "/admin/activity", icon: Activity },
 ];
 
@@ -51,26 +58,28 @@ export function AdminSidebar() {
         collapsed ? "w-20" : "w-68",
       )}
     >
-      <div className="flex h-18 items-center gap-3 border-b px-5">
-        <div className="bg-primary font-display text-primary-foreground flex size-9 shrink-0 items-center justify-center rounded-xl font-extrabold">
-          G
-        </div>
-        {!collapsed && (
-          <div>
-            <p className="font-display text-sm font-extrabold">
-              Glow
-            </p>
-            <p className="text-muted-foreground text-[11px]">Administration</p>
-          </div>
-        )}
-      </div>
+      <Link
+        href="/admin"
+        aria-label="GLOW LAB — Administration"
+        className="flex h-18 items-center justify-center border-b px-3"
+      >
+        <BrandLogo
+          surface="theme"
+          alt=""
+          eager
+          sizes={collapsed ? "48px" : "176px"}
+          className={collapsed ? "w-12" : "w-44"}
+        />
+      </Link>
       <nav
         className="flex-1 space-y-1 overflow-y-auto p-3"
         aria-label="Navigation d’administration"
       >
         {navigation.map(({ label, href, icon: Icon }) => {
           const active =
-            href === "/admin" ? pathname === href : pathname.startsWith(href);
+            href === "/admin" || href === "/admin/settings"
+              ? pathname === href
+              : pathname.startsWith(href);
           return (
             <Link
               key={href}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { APP_NAME } from "@/lib/constants";
+import { BrandLogo } from "@/components/ui/brand-logo";
 
 export function StoreFooter({
   storeName = APP_NAME,
@@ -14,7 +15,13 @@ export function StoreFooter({
     <footer className="bg-card border-t">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3 lg:px-8">
         <div>
-          <p className="font-display text-lg font-extrabold">{storeName}</p>
+          <Link
+            href="/"
+            className="inline-block"
+            aria-label={`${storeName} — Accueil`}
+          >
+            <BrandLogo surface="theme" alt="" sizes="160px" className="w-40" />
+          </Link>
           <p className="text-muted-foreground mt-3 max-w-sm text-sm leading-6">
             Des essentiels choisis avec soin, un service humain et une livraison
             fiable partout au Maroc.

@@ -199,90 +199,107 @@ export async function saveProductAction(
     return invalidState(previousState, submittedValues, uniqueErrors);
 
   try {
-    const product = await db.$transaction(async (tx) => {
-      const data = {
-        name: input.name,
-        slug,
-        sku: input.sku,
-        barcode: input.barcode || null,
-        description: input.description,
-        shortDescription: input.shortDescription || null,
-        categoryId: input.categoryIds[0] || null,
-        regularPrice: input.regularPrice,
-        salePrice: input.salePrice ?? null,
-        purchaseCost: input.purchaseCost ?? null,
-        stockQuantity: input.stockQuantity,
-        lowStockThreshold: input.lowStockThreshold,
-        weightGrams: input.weightGrams ?? null,
-        status: input.status,
-        isFeatured: input.isFeatured,
-      };
-      const saved = input.id
-        ? await tx.product.update({ where: { id: input.id }, data })
-        : await tx.product.create({ data });
+    const product = await db.$transaction(
+      async (tx) => {
+        const data = {
+          name: input.name,
+          slug,
+          sku: input.sku,
+          barcode: input.barcode || null,
+          description: input.description,
+          shortDescription: input.shortDescription || null,
+          categoryId: input.categoryIds[0] || null,
+          regularPrice: input.regularPrice,
+          salePrice: input.salePrice ?? null,
+          purchaseCost: input.purchaseCost ?? null,
+          stockQuantity: input.stockQuantity,
+          lowStockThreshold: input.lowStockThreshold,
+          weightGrams: input.weightGrams ?? null,
+          status: input.status,
+          isFeatured: input.isFeatured,
+        };
+        const saved = input.id
+          ? await tx.product.update({ where: { id: input.id }, data })
+          : await tx.product.create({
+              data: {
+                ...data,
+                sortOrder:
+                  ((
+                    await tx.product.aggregate({
+                      _max: { sortOrder: true },
+                    })
+                  )._max.sortOrder ?? -1) + 1,
+              },
+            });
 
-      await tx.productCategory.deleteMany({ where: { productId: saved.id } });
-      if (input.categoryIds.length)
-        await tx.productCategory.createMany({
-          data: input.categoryIds.map((categoryId) => ({
-            productId: saved.id,
-            categoryId,
-          })),
-          skipDuplicates: true,
-        });
+        await tx.productCategory.deleteMany({ where: { productId: saved.id } });
+        if (input.categoryIds.length)
+          await tx.productCategory.createMany({
+            data: input.categoryIds.map((categoryId) => ({
+              productId: saved.id,
+              categoryId,
+            })),
+            skipDuplicates: true,
+          });
 
-      if (input.id) {
-        await tx.productImage.deleteMany({ where: { productId: saved.id } });
-        await tx.productVariant.updateMany({
-          where: { productId: saved.id },
-          data: { isActive: false },
-        });
-      }
-      if (input.imageUrls.length) {
-        await tx.productImage.createMany({
-          data: input.imageUrls.map((url, sortOrder) => ({
-            productId: saved.id,
-            url,
-            storageKey:
-              mediaFilenameFromUrl(url) ?? `image-${saved.id}-${sortOrder}`,
-            altText: saved.name,
-            sortOrder,
-          })),
-        });
-      }
-      for (const variant of input.variants) {
-        await tx.productVariant.upsert({
-          where: { sku: variant.sku },
-          update: {
-            productId: saved.id,
-            name: variant.name,
-            stockQuantity: variant.stockQuantity,
-            regularPrice: variant.regularPrice,
-            optionValues: variant.options,
-            isActive: true,
+        if (input.id) {
+          await tx.productImage.deleteMany({ where: { productId: saved.id } });
+          await tx.productVariant.updateMany({
+            where: { productId: saved.id },
+            data: { isActive: false },
+          });
+        }
+        if (input.imageUrls.length) {
+          await tx.productImage.createMany({
+            data: input.imageUrls.map((url, sortOrder) => ({
+              productId: saved.id,
+              url,
+              storageKey:
+                mediaFilenameFromUrl(url) ?? `image-${saved.id}-${sortOrder}`,
+              altText: saved.name,
+              sortOrder,
+            })),
+          });
+        }
+        for (const variant of input.variants) {
+          await tx.productVariant.upsert({
+            where: { sku: variant.sku },
+            update: {
+              productId: saved.id,
+              name: variant.name,
+              stockQuantity: variant.stockQuantity,
+              regularPrice: variant.regularPrice,
+              optionValues: variant.options,
+              isActive: true,
+            },
+            create: {
+              productId: saved.id,
+              name: variant.name,
+              sku: variant.sku,
+              stockQuantity: variant.stockQuantity,
+              regularPrice: variant.regularPrice,
+              optionValues: variant.options,
+              isActive: true,
+            },
+          });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            action: input.id ? "product.updated" : "product.created",
+            resourceType: "Product",
+            resourceId: saved.id,
+            changes: { name: saved.name, sku: saved.sku, status: saved.status },
           },
-          create: {
-            productId: saved.id,
-            name: variant.name,
-            sku: variant.sku,
-            stockQuantity: variant.stockQuantity,
-            regularPrice: variant.regularPrice,
-            optionValues: variant.options,
-            isActive: true,
-          },
         });
-      }
-      await tx.auditLog.create({
-        data: {
-          actorId: actor.id,
-          action: input.id ? "product.updated" : "product.created",
-          resourceType: "Product",
-          resourceId: saved.id,
-          changes: { name: saved.name, sku: saved.sku, status: saved.status },
-        },
-      });
-      return saved;
-    });
+        return saved;
+      },
+      {
+        isolationLevel: "Serializable",
+        maxWait: 10_000,
+        timeout: 30_000,
+      },
+    );
     await Promise.allSettled(
       previousImageUrls
         .filter((url) => !input.imageUrls.includes(url))
@@ -355,62 +372,74 @@ export async function duplicateProductAction(formData: FormData) {
   });
   if (!source) return;
   const suffix = Date.now().toString(36).toUpperCase();
-  const copy = await db.product.create({
-    data: {
-      name: `${source.name} (copie)`,
-      slug: `${source.slug}-copie-${suffix.toLowerCase()}`,
-      description: source.description,
-      shortDescription: source.shortDescription,
-      sku: `${source.sku}-COPY-${suffix}`,
-      categoryId: source.categoryId,
-      brandId: source.brandId,
-      regularPrice: source.regularPrice,
-      salePrice: source.salePrice,
-      purchaseCost: source.purchaseCost,
-      stockQuantity: 0,
-      lowStockThreshold: source.lowStockThreshold,
-      weightGrams: source.weightGrams,
-      isFeatured: false,
-      status: "DRAFT",
-      seoTitle: source.seoTitle,
-      seoDescription: source.seoDescription,
-      images: {
-        create: source.images.map((image, index) => ({
-          url: image.url,
-          storageKey: `copy-${suffix}-${index}`,
-          altText: image.altText,
-          sortOrder: image.sortOrder,
-        })),
-      },
-      variants: {
-        create: source.variants.map((variant) => ({
-          name: variant.name,
-          sku: `${variant.sku}-COPY-${suffix}`,
-          optionValues: variant.optionValues as Record<string, string>,
-          regularPrice: variant.regularPrice,
-          salePrice: variant.salePrice,
-          purchaseCost: variant.purchaseCost,
+  const copy = await db.$transaction(
+    async (tx) => {
+      const maximum = await tx.product.aggregate({ _max: { sortOrder: true } });
+      const saved = await tx.product.create({
+        data: {
+          name: `${source.name} (copie)`,
+          slug: `${source.slug}-copie-${suffix.toLowerCase()}`,
+          description: source.description,
+          shortDescription: source.shortDescription,
+          sku: `${source.sku}-COPY-${suffix}`,
+          categoryId: source.categoryId,
+          brandId: source.brandId,
+          regularPrice: source.regularPrice,
+          salePrice: source.salePrice,
+          purchaseCost: source.purchaseCost,
           stockQuantity: 0,
-          lowStockThreshold: variant.lowStockThreshold,
-          isActive: false,
-        })),
-      },
-      categories: {
-        create: source.categories.map((target) => ({
-          category: { connect: { id: target.categoryId } },
-        })),
-      },
+          lowStockThreshold: source.lowStockThreshold,
+          weightGrams: source.weightGrams,
+          sortOrder: (maximum._max.sortOrder ?? -1) + 1,
+          isFeatured: false,
+          status: "DRAFT",
+          seoTitle: source.seoTitle,
+          seoDescription: source.seoDescription,
+          images: {
+            create: source.images.map((image, index) => ({
+              url: image.url,
+              storageKey: `copy-${suffix}-${index}`,
+              altText: image.altText,
+              sortOrder: image.sortOrder,
+            })),
+          },
+          variants: {
+            create: source.variants.map((variant) => ({
+              name: variant.name,
+              sku: `${variant.sku}-COPY-${suffix}`,
+              optionValues: variant.optionValues as Record<string, string>,
+              regularPrice: variant.regularPrice,
+              salePrice: variant.salePrice,
+              purchaseCost: variant.purchaseCost,
+              stockQuantity: 0,
+              lowStockThreshold: variant.lowStockThreshold,
+              isActive: false,
+            })),
+          },
+          categories: {
+            create: source.categories.map((target) => ({
+              category: { connect: { id: target.categoryId } },
+            })),
+          },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "product.duplicated",
+          resourceType: "Product",
+          resourceId: saved.id,
+          metadata: { sourceId: id },
+        },
+      });
+      return saved;
     },
-  });
-  await db.auditLog.create({
-    data: {
-      actorId: actor.id,
-      action: "product.duplicated",
-      resourceType: "Product",
-      resourceId: copy.id,
-      metadata: { sourceId: id },
+    {
+      isolationLevel: "Serializable",
+      maxWait: 10_000,
+      timeout: 30_000,
     },
-  });
+  );
   revalidatePath("/admin/products");
   redirect(`/admin/products/${copy.id}/edit`);
 }

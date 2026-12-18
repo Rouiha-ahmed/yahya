@@ -10,6 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  trackInitiateCheckout,
+  trackPurchase,
+} from "@/features/analytics/client";
 
 type Quote = {
   subtotal: number;
@@ -59,6 +63,23 @@ export function CheckoutForm({
       );
   }, [items, shippingCity, couponCode]);
 
+  useEffect(() => {
+    if (!quote || !items.length) return;
+    trackInitiateCheckout(
+      {
+        currency: "MAD",
+        value: quote.total / 100,
+        items: items.map((item) => ({
+          id: item.productId,
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice / 100,
+        })),
+      },
+      idempotencyKey,
+    );
+  }, [idempotencyKey, items, quote]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!items.length) {
@@ -89,12 +110,27 @@ export function CheckoutForm({
     const result = (await response.json()) as {
       error?: string;
       reference?: string;
+      totalAmount?: number;
+      currency?: string;
     };
     if (!response.ok || !result.reference) {
       setError(result.error ?? "Impossible de créer la commande.");
       setSubmitting(false);
       return;
     }
+    trackPurchase(
+      {
+        currency: result.currency ?? "MAD",
+        value: (result.totalAmount ?? quote?.total ?? 0) / 100,
+        items: items.map((item) => ({
+          id: item.productId,
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice / 100,
+        })),
+      },
+      result.reference,
+    );
     clear();
     router.replace(`/order-confirmation/${result.reference}`);
   }

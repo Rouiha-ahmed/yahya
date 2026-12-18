@@ -1,13 +1,18 @@
 import Link from "next/link";
-import { Download, Plus, Search } from "lucide-react";
+import { ArrowLeft, Download, ListOrdered, Plus, Search } from "lucide-react";
 import { db } from "@/server/db";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
-import { formatMoney } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import {
+  ProductOrderManager,
+  type OrderableProduct,
+} from "@/components/admin/product-order-manager";
+import {
+  ProductsTable,
+  type AdminProductRow,
+} from "@/components/admin/products-table";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { bulkProductAction } from "@/features/products/actions";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 15;
@@ -19,6 +24,43 @@ export default async function AdminProductsPage({
 }) {
   await requirePermission(PERMISSIONS.PRODUCTS_READ);
   const params = await searchParams;
+  const ordering = params.mode === "order";
+
+  if (ordering) {
+    const products = await db.product.findMany({
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        status: true,
+        sortOrder: true,
+      },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    });
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-primary text-sm font-medium">Catalogue</p>
+            <h1 className="font-display text-3xl font-extrabold">
+              Ordre des produits
+            </h1>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Faites glisser les lignes ou saisissez leur position.
+            </p>
+          </div>
+          <Link
+            href="/admin/products"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <ArrowLeft className="size-4" /> Retour aux produits
+          </Link>
+        </div>
+        <ProductOrderManager products={products as OrderableProduct[]} />
+      </div>
+    );
+  }
+
   const query = typeof params.q === "string" ? params.q.trim() : "";
   const status =
     typeof params.status === "string" &&
@@ -41,16 +83,27 @@ export default async function AdminProductsPage({
     db.product.findMany({
       where,
       include: {
-        category: { select: { name: true } },
         categories: { include: { category: { select: { name: true } } } },
       },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
     db.product.count({ where }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rows: AdminProductRow[] = products.map((product) => ({
+    id: product.id,
+    name: product.name,
+    sku: product.sku,
+    categoryNames: product.categories.map((item) => item.category.name),
+    regularPrice: product.regularPrice,
+    salePrice: product.salePrice,
+    stockQuantity: product.stockQuantity,
+    lowStockThreshold: product.lowStockThreshold,
+    status: product.status,
+    sortOrder: product.sortOrder,
+  }));
 
   return (
     <div className="space-y-6">
@@ -62,7 +115,13 @@ export default async function AdminProductsPage({
             {total} produit{total === 1 ? "" : "s"}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/products?mode=order"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <ListOrdered className="size-4" /> Gérer l’ordre
+          </Link>
           <Link
             href="/api/admin/products/export"
             className={buttonVariants({ variant: "outline" })}
@@ -92,107 +151,7 @@ export default async function AdminProductsPage({
         </Select>
         <Button type="submit">Filtrer</Button>
       </form>
-      <form
-        action={bulkProductAction}
-        className="bg-card overflow-hidden rounded-2xl border"
-      >
-        <div className="flex flex-wrap items-center gap-3 border-b p-3">
-          <Select name="action" className="max-w-48" required>
-            <option value="">Action groupée</option>
-            <option value="ACTIVE">Publier</option>
-            <option value="DRAFT">Mettre en brouillon</option>
-            <option value="ARCHIVED">Archiver</option>
-          </Select>
-          <Button variant="outline" size="sm">
-            Appliquer
-          </Button>
-        </div>
-        {products.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/60 text-muted-foreground text-xs">
-                <tr>
-                  <th className="p-4">
-                    <span className="sr-only">Sélection</span>
-                  </th>
-                  <th className="p-4">Produit</th>
-                  <th className="p-4">Catégorie</th>
-                  <th className="p-4">Prix</th>
-                  <th className="p-4">Stock</th>
-                  <th className="p-4">Statut</th>
-                  <th className="p-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {products.map((product) => (
-                  <tr key={product.id} className="border-t">
-                    <td className="p-4">
-                      <input
-                        type="checkbox"
-                        name="productIds"
-                        value={product.id}
-                        className="accent-primary size-4"
-                      />
-                    </td>
-                    <td className="p-4">
-                      <p className="font-semibold">{product.name}</p>
-                      <p className="text-muted-foreground text-xs">
-                        {product.sku}
-                      </p>
-                    </td>
-                    <td className="text-muted-foreground p-4">
-                      {product.categories.length
-                        ? product.categories
-                            .map((item) => item.category.name)
-                            .join(", ")
-                        : "—"}
-                    </td>
-                    <td className="p-4 font-semibold">
-                      {formatMoney(product.salePrice ?? product.regularPrice)}
-                    </td>
-                    <td className="p-4">
-                      <span
-                        className={
-                          product.stockQuantity <= product.lowStockThreshold
-                            ? "font-semibold text-amber-600"
-                            : ""
-                        }
-                      >
-                        {product.stockQuantity}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <Badge
-                        className={
-                          product.status === "ACTIVE"
-                            ? "bg-primary/10 text-primary"
-                            : product.status === "ARCHIVED"
-                              ? "bg-destructive/10 text-destructive"
-                              : ""
-                        }
-                      >
-                        {product.status}
-                      </Badge>
-                    </td>
-                    <td className="p-4 text-right">
-                      <Link
-                        href={`/admin/products/${product.id}`}
-                        className="text-primary font-semibold"
-                      >
-                        Voir
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="text-muted-foreground p-12 text-center text-sm">
-            Aucun produit ne correspond aux filtres.
-          </div>
-        )}
-      </form>
+      <ProductsTable products={rows} />
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">
           Page {page} sur {pages}

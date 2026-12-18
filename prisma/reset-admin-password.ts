@@ -1,10 +1,10 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { RoleName } from "../src/generated/prisma/enums";
 import { hashPassword } from "../src/server/auth/password";
 import { readAdminSeedEnvironment } from "../src/server/env-schema";
+import { createPrismaPgAdapter } from "../src/server/prisma-pg";
 
 class SafeResetError extends Error {}
 
@@ -35,7 +35,7 @@ async function main() {
   }
 
   const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: environment.DATABASE_URL }),
+    adapter: createPrismaPgAdapter(environment.DATABASE_URL),
   });
 
   try {

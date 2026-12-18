@@ -1,5 +1,6 @@
 import { Bell, Search } from "lucide-react";
 import Link from "next/link";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { ThemeToggle } from "@/components/admin/theme-toggle";
 import { LogoutButton } from "@/components/admin/logout-button";
 
@@ -10,6 +11,13 @@ export function AdminTopbar({
 }) {
   return (
     <header className="bg-background/90 sticky top-0 z-20 flex h-18 items-center gap-4 border-b px-4 backdrop-blur sm:px-6">
+      <Link
+        href="/admin"
+        aria-label="GLOW LAB — Administration"
+        className="inline-flex lg:hidden"
+      >
+        <BrandLogo surface="theme" alt="" eager sizes="96px" className="w-24" />
+      </Link>
       <form
         action="/admin/search"
         className="relative hidden max-w-lg flex-1 md:block"

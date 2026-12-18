@@ -23,7 +23,7 @@ export async function StorefrontCategoryPage({
 }) {
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim() : "";
-  const sort = typeof params.sort === "string" ? params.sort : "newest";
+  const sort = typeof params.sort === "string" ? params.sort : "manual";
   const page = Math.max(1, Number(params.page) || 1);
   const where = {
     status: "ACTIVE" as const,
@@ -39,14 +39,22 @@ export async function StorefrontCategoryPage({
   };
   const orderBy =
     sort === "price-asc"
-      ? { regularPrice: "asc" as const }
+      ? [{ regularPrice: "asc" as const }, { sortOrder: "asc" as const }]
       : sort === "price-desc"
-        ? { regularPrice: "desc" as const }
-        : { createdAt: "desc" as const };
+        ? [{ regularPrice: "desc" as const }, { sortOrder: "asc" as const }]
+        : sort === "newest"
+          ? [{ createdAt: "desc" as const }, { id: "asc" as const }]
+          : [{ sortOrder: "asc" as const }, { id: "asc" as const }];
   const [products, total] = await Promise.all([
     db.product.findMany({
       where,
-      include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
+      include: {
+        images: { orderBy: { sortOrder: "asc" }, take: 1 },
+        variants: {
+          where: { isActive: true },
+          select: { stockQuantity: true },
+        },
+      },
       orderBy,
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -168,6 +176,7 @@ export async function StorefrontCategoryPage({
             />
           </label>
           <Select name="sort" defaultValue={sort}>
+            <option value="manual">Ordre recommandé</option>
             <option value="newest">Plus récents</option>
             <option value="price-asc">Prix croissant</option>
             <option value="price-desc">Prix décroissant</option>

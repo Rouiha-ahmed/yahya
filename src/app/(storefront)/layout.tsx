@@ -1,8 +1,10 @@
 import { StoreFooter } from "@/components/storefront/store-footer";
 import { StoreHeader } from "@/components/storefront/store-header";
+import { StorefrontAnalytics } from "@/components/storefront/storefront-analytics";
 import { MessageCircle } from "lucide-react";
 import { db } from "@/server/db";
 import { getCategoryTree } from "@/features/categories/service";
+import { getActiveTrackingPixels } from "@/features/tracking-pixels/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -11,15 +13,16 @@ export default async function StorefrontLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [settings, categoryTree] = await Promise.all([
+  const [settings, categoryTree, trackingPixels] = await Promise.all([
     db.storeSettings.findUnique({ where: { key: "default" } }),
     getCategoryTree({ publicOnly: true }),
+    getActiveTrackingPixels(),
   ]);
   return (
     <div className="flex min-h-screen flex-col">
+      <StorefrontAnalytics pixels={trackingPixels} />
       <StoreHeader
         storeName={settings?.storeName}
-        logoUrl={settings?.logoUrl}
         announcement={settings?.announcementFr}
         categories={categoryTree}
       />

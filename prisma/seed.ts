@@ -1,14 +1,14 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { RoleName } from "../src/generated/prisma/enums";
 import { hashPassword } from "../src/server/auth/password";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "../src/server/auth/permissions";
 import { env } from "../src/server/env";
 import { readAdminCredentials } from "../src/server/env-schema";
+import { createPrismaPgAdapter } from "../src/server/prisma-pg";
 
 const db = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
+  adapter: createPrismaPgAdapter(env.DATABASE_URL),
 });
 
 async function seedAuthorization() {
@@ -241,6 +241,9 @@ async function seedStore() {
     },
   ];
 
+  let nextProductSortOrder =
+    ((await db.product.aggregate({ _max: { sortOrder: true } }))._max
+      .sortOrder ?? -1) + 1;
   for (const product of products) {
     const savedProduct = await db.product.upsert({
       where: { sku: product.sku },
@@ -250,12 +253,14 @@ async function seedStore() {
         brandId: brand.id,
         shortDescription: product.description,
         lowStockThreshold: 5,
+        sortOrder: nextProductSortOrder,
         isFeatured: true,
         status: "ACTIVE",
         seoTitle: product.name,
         seoDescription: product.description,
       },
     });
+    nextProductSortOrder += 1;
     await db.productCategory.upsert({
       where: {
         productId_categoryId: {

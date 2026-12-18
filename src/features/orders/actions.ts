@@ -9,6 +9,7 @@ import { canTransition } from "@/features/orders/status-machine";
 import { createOrder } from "@/features/orders/checkout-service";
 import { checkoutSchema } from "@/validators/checkout";
 import { redirect } from "next/navigation";
+import { syncStockAlert } from "@/features/inventory/service";
 
 export async function updateOrderStatusAction(formData: FormData) {
   const actor = await requirePermission(PERMISSIONS.ORDERS_WRITE);
@@ -35,25 +36,75 @@ export async function updateOrderStatusAction(formData: FormData) {
         for (const item of order.items) {
           const reservation = item.reservation;
           if (!reservation || reservation.status !== "ACTIVE") continue;
+          const idempotencyKey = `shipment:${reservation.id}`;
+          const duplicate = await tx.inventoryMovement.findUnique({
+            where: { idempotencyKey },
+            select: { id: true },
+          });
+          if (duplicate) {
+            await tx.stockReservation.update({
+              where: { id: reservation.id },
+              data: { status: "CONSUMED", consumedAt: new Date() },
+            });
+            continue;
+          }
+          let before: number;
+          let after: number;
+          let stockName: string;
+          let stockSku: string;
+          let stockThreshold: number;
           if (reservation.variantId) {
+            const variant = await tx.productVariant.findUnique({
+              where: { id: reservation.variantId },
+              select: {
+                name: true,
+                sku: true,
+                stockQuantity: true,
+                lowStockThreshold: true,
+                product: { select: { name: true } },
+              },
+            });
+            if (!variant)
+              throw new Error(`Variante introuvable pour ${item.skuSnapshot}`);
+            before = variant.stockQuantity;
+            after = before - reservation.quantity;
+            stockName = `${variant.product.name} — ${variant.name}`;
+            stockSku = variant.sku;
+            stockThreshold = variant.lowStockThreshold;
             const changed = await tx.productVariant.updateMany({
               where: {
                 id: reservation.variantId,
-                stockQuantity: { gte: reservation.quantity },
+                stockQuantity: before,
               },
-              data: { stockQuantity: { decrement: reservation.quantity } },
+              data: { stockQuantity: after },
             });
-            if (changed.count !== 1)
+            if (after < 0 || changed.count !== 1)
               throw new Error(`Stock insuffisant pour ${item.skuSnapshot}`);
           } else {
+            const product = await tx.product.findUnique({
+              where: { id: reservation.productId },
+              select: {
+                name: true,
+                sku: true,
+                stockQuantity: true,
+                lowStockThreshold: true,
+              },
+            });
+            if (!product)
+              throw new Error(`Produit introuvable pour ${item.skuSnapshot}`);
+            before = product.stockQuantity;
+            after = before - reservation.quantity;
+            stockName = product.name;
+            stockSku = product.sku;
+            stockThreshold = product.lowStockThreshold;
             const changed = await tx.product.updateMany({
               where: {
                 id: reservation.productId,
-                stockQuantity: { gte: reservation.quantity },
+                stockQuantity: before,
               },
-              data: { stockQuantity: { decrement: reservation.quantity } },
+              data: { stockQuantity: after },
             });
-            if (changed.count !== 1)
+            if (after < 0 || changed.count !== 1)
               throw new Error(`Stock insuffisant pour ${item.skuSnapshot}`);
           }
           await tx.inventoryMovement.create({
@@ -63,11 +114,22 @@ export async function updateOrderStatusAction(formData: FormData) {
               orderId,
               type: "SHIPMENT",
               quantity: -reservation.quantity,
+              quantityBefore: before,
+              quantityAfter: after,
               unitCostAmount: item.purchaseCostAmount,
               reason: "Expédition de commande",
               reference: reservation.id,
+              idempotencyKey,
               createdById: actor.id,
             },
+          });
+          await syncStockAlert(tx, {
+            productId: reservation.productId,
+            variantId: reservation.variantId,
+            name: stockName,
+            sku: stockSku,
+            stock: after,
+            threshold: stockThreshold,
           });
           await tx.stockReservation.update({
             where: { id: reservation.id },
@@ -79,20 +141,60 @@ export async function updateOrderStatusAction(formData: FormData) {
         for (const item of order.items) {
           const reservation = item.reservation;
           if (!reservation || reservation.status !== "CONSUMED") continue;
-          const restocked = await tx.inventoryMovement.findFirst({
-            where: { type: "RETURN", reference: reservation.id },
+          const idempotencyKey = `return:${reservation.id}`;
+          const restocked = await tx.inventoryMovement.findUnique({
+            where: { idempotencyKey },
           });
           if (restocked) continue;
-          if (reservation.variantId)
+          let before: number;
+          let after: number;
+          let stockName: string;
+          let stockSku: string;
+          let stockThreshold: number;
+          if (reservation.variantId) {
+            const variant = await tx.productVariant.findUnique({
+              where: { id: reservation.variantId },
+              select: {
+                name: true,
+                sku: true,
+                stockQuantity: true,
+                lowStockThreshold: true,
+                product: { select: { name: true } },
+              },
+            });
+            if (!variant)
+              throw new Error(`Variante introuvable pour ${item.skuSnapshot}`);
+            before = variant.stockQuantity;
+            after = before + reservation.quantity;
+            stockName = `${variant.product.name} — ${variant.name}`;
+            stockSku = variant.sku;
+            stockThreshold = variant.lowStockThreshold;
             await tx.productVariant.update({
               where: { id: reservation.variantId },
-              data: { stockQuantity: { increment: reservation.quantity } },
+              data: { stockQuantity: after },
             });
-          else
+          } else {
+            const product = await tx.product.findUnique({
+              where: { id: reservation.productId },
+              select: {
+                name: true,
+                sku: true,
+                stockQuantity: true,
+                lowStockThreshold: true,
+              },
+            });
+            if (!product)
+              throw new Error(`Produit introuvable pour ${item.skuSnapshot}`);
+            before = product.stockQuantity;
+            after = before + reservation.quantity;
+            stockName = product.name;
+            stockSku = product.sku;
+            stockThreshold = product.lowStockThreshold;
             await tx.product.update({
               where: { id: reservation.productId },
-              data: { stockQuantity: { increment: reservation.quantity } },
+              data: { stockQuantity: after },
             });
+          }
           await tx.inventoryMovement.create({
             data: {
               productId: reservation.productId,
@@ -100,11 +202,22 @@ export async function updateOrderStatusAction(formData: FormData) {
               orderId,
               type: "RETURN",
               quantity: reservation.quantity,
+              quantityBefore: before,
+              quantityAfter: after,
               unitCostAmount: item.purchaseCostAmount,
               reason: "Retour approuvé",
               reference: reservation.id,
+              idempotencyKey,
               createdById: actor.id,
             },
+          });
+          await syncStockAlert(tx, {
+            productId: reservation.productId,
+            variantId: reservation.variantId,
+            name: stockName,
+            sku: stockSku,
+            stock: after,
+            threshold: stockThreshold,
           });
         }
       }
@@ -151,6 +264,9 @@ export async function updateOrderStatusAction(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/admin/inventory");
+  revalidatePath("/admin/notifications");
+  revalidatePath("/", "layout");
 }
 
 export async function updatePaymentStatusAction(formData: FormData) {

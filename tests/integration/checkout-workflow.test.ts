@@ -17,6 +17,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
   "checkout database workflow",
   () => {
     beforeAll(async () => {
+      const maximum = await db.product.aggregate({ _max: { sortOrder: true } });
       const product = await db.product.create({
         data: {
           name: `Checkout Test ${suffix}`,
@@ -27,6 +28,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           salePrice: 10_000,
           purchaseCost: 6_000,
           stockQuantity: 5,
+          sortOrder: (maximum._max.sortOrder ?? -1) + 1,
           status: "ACTIVE",
         },
       });

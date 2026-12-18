@@ -11,6 +11,7 @@ import {
   getCategoryTree,
   findCategoryByPath,
 } from "@/features/categories/service";
+import { SearchEvent } from "@/components/storefront/analytics-events";
 
 const PAGE_SIZE = 12;
 
@@ -22,7 +23,7 @@ export default async function ProductsPage({
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const category = typeof params.category === "string" ? params.category : "";
-  const sort = typeof params.sort === "string" ? params.sort : "newest";
+  const sort = typeof params.sort === "string" ? params.sort : "manual";
   const page = Math.max(1, Number(params.page) || 1);
   const categoryTree = await getCategoryTree({ publicOnly: true });
   const selectedCategory = category
@@ -52,14 +53,22 @@ export default async function ProductsPage({
   };
   const orderBy =
     sort === "price-asc"
-      ? { regularPrice: "asc" as const }
+      ? [{ regularPrice: "asc" as const }, { sortOrder: "asc" as const }]
       : sort === "price-desc"
-        ? { regularPrice: "desc" as const }
-        : { createdAt: "desc" as const };
+        ? [{ regularPrice: "desc" as const }, { sortOrder: "asc" as const }]
+        : sort === "newest"
+          ? [{ createdAt: "desc" as const }, { id: "asc" as const }]
+          : [{ sortOrder: "asc" as const }, { id: "asc" as const }];
   const [products, total] = await Promise.all([
     db.product.findMany({
       where,
-      include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
+      include: {
+        images: { orderBy: { sortOrder: "asc" }, take: 1 },
+        variants: {
+          where: { isActive: true },
+          select: { stockQuantity: true },
+        },
+      },
       orderBy,
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -77,6 +86,7 @@ export default async function ProductsPage({
     }).toString();
   return (
     <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      {q && <SearchEvent searchString={q} />}
       <div className="max-w-2xl">
         <p className="text-primary text-xs font-bold tracking-[0.2em] uppercase">
           Catalogue
@@ -108,6 +118,7 @@ export default async function ProductsPage({
           ))}
         </Select>
         <Select name="sort" defaultValue={sort}>
+          <option value="manual">Ordre recommandé</option>
           <option value="newest">Plus récents</option>
           <option value="price-asc">Prix croissant</option>
           <option value="price-desc">Prix décroissant</option>

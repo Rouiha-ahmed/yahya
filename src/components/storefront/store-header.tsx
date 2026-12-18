@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronDown, Menu, Search, X } from "lucide-react";
 import { APP_NAME } from "@/lib/constants";
 import { CartIndicator } from "@/components/storefront/cart-indicator";
-import { StoreImage } from "@/components/ui/store-image";
+import { BrandLogo } from "@/components/ui/brand-logo";
 
 type NavCategory = {
   id: string;
@@ -45,17 +45,14 @@ function CategoryLinks({
 
 export function StoreHeader({
   storeName = APP_NAME,
-  logoUrl,
   announcement = "Livraison partout au Maroc · Paiement à la livraison",
   categories = [],
 }: {
   storeName?: string;
-  logoUrl?: string | null;
   announcement?: string | null;
   categories?: NavCategory[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const resolvedLogoUrl = logoUrl || "/iglow-logo.jpeg";
 
   return (
     <>
@@ -75,15 +72,15 @@ export function StoreHeader({
           </button>
           <Link
             href="/"
-            className="relative block h-12 w-36 shrink-0 sm:w-40"
+            className="block shrink-0"
             aria-label={`${storeName} — Accueil`}
           >
-            <StoreImage
-              src={resolvedLogoUrl}
-              alt={`${storeName} logo`}
-              fill
-              sizes="(min-width: 640px) 160px, 144px"
-              className="object-contain"
+            <BrandLogo
+              surface="theme"
+              alt=""
+              eager
+              sizes="(min-width: 640px) 144px, 128px"
+              className="w-32 sm:w-36"
             />
           </Link>
           <nav

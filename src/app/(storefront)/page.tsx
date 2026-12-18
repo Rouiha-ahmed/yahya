@@ -50,9 +50,15 @@ async function getHomepageData() {
     db.storeSettings.findUnique({ where: { key: "default" } }),
     db.product.findMany({
       where: { status: "ACTIVE" },
-      orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       take: 4,
-      include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
+      include: {
+        images: { orderBy: { sortOrder: "asc" }, take: 1 },
+        variants: {
+          where: { isActive: true },
+          select: { stockQuantity: true },
+        },
+      },
     }),
     db.banner.findMany({
       where: {

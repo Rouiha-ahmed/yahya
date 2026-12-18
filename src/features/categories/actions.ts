@@ -5,6 +5,7 @@ import { categoryFormSchema, slugify } from "@/validators/product";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
 import { db } from "@/server/db";
+import { Prisma } from "@/generated/prisma/client";
 import { deleteMediaIfUnreferenced } from "@/server/media/cleanup";
 import {
   categoryNeedsReassignment,
@@ -209,38 +210,135 @@ export async function moveCategoryAction(
   const direction = String(formData.get("direction") ?? "");
   if (direction !== "up" && direction !== "down")
     return { error: "Direction de tri invalide." };
-  const category = await db.category.findUnique({ where: { id } });
-  if (!category) return { error: "Cette catégorie n’existe plus." };
-  const siblings = await db.category.findMany({
-    where: { parentId: category.parentId },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    select: { id: true },
-  });
-  const index = siblings.findIndex((item) => item.id === id);
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (index < 0 || target < 0 || target >= siblings.length)
-    return { success: "La catégorie est déjà à cette extrémité." };
-  const reordered = [...siblings];
-  [reordered[index], reordered[target]] = [
-    reordered[target]!,
-    reordered[index]!,
-  ];
-  await db.$transaction([
-    ...reordered.map((item, sortOrder) =>
-      db.category.update({ where: { id: item.id }, data: { sortOrder } }),
-    ),
-    db.auditLog.create({
-      data: {
-        actorId: actor.id,
-        action: "category.reordered",
-        resourceType: "Category",
-        resourceId: id,
-        changes: { direction },
-      },
-    }),
-  ]);
+  const result = await db.$transaction(
+    async (tx) => {
+      const category = await tx.category.findUnique({ where: { id } });
+      if (!category) throw new Error("CATEGORY_NOT_FOUND");
+      const siblings = await tx.category.findMany({
+        where: { parentId: category.parentId },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+        select: { id: true },
+      });
+      const index = siblings.findIndex((item) => item.id === id);
+      const target = direction === "up" ? index - 1 : index + 1;
+      if (index < 0 || target < 0 || target >= siblings.length) return false;
+      const reordered = [...siblings];
+      [reordered[index], reordered[target]] = [
+        reordered[target]!,
+        reordered[index]!,
+      ];
+      for (const [sortOrder, item] of reordered.entries()) {
+        await tx.category.update({
+          where: { id: item.id },
+          data: { sortOrder },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "category.reordered",
+          resourceType: "Category",
+          resourceId: id,
+          changes: { direction },
+        },
+      });
+      return true;
+    },
+    { isolationLevel: "Serializable" },
+  );
   refreshCategoryViews();
-  return { success: "Ordre mis à jour." };
+  return {
+    success: result
+      ? "Ordre mis à jour."
+      : "La catégorie est déjà à cette extrémité.",
+  };
+}
+
+export async function relocateCategoryAction(
+  formData: FormData,
+): Promise<CategoryActionState> {
+  const actor = await requirePermission(PERMISSIONS.PRODUCTS_WRITE);
+  const id = String(formData.get("id") ?? "");
+  const parentId = String(formData.get("parentId") ?? "") || null;
+  const requestedPosition = Number(formData.get("position") ?? 0);
+  if (!id || !Number.isInteger(requestedPosition) || requestedPosition < 0) {
+    return { error: "La destination ou la position est invalide." };
+  }
+  try {
+    await db.$transaction(
+      async (tx) => {
+        const categories = await tx.category.findMany({
+          select: { id: true, parentId: true },
+        });
+        const category = categories.find((item) => item.id === id);
+        if (!category) throw new Error("CATEGORY_NOT_FOUND");
+        if (parentId && !categories.some((item) => item.id === parentId)) {
+          throw new Error("PARENT_NOT_FOUND");
+        }
+        if (wouldCreateCategoryCycle(categories, id, parentId)) {
+          throw new Error("CATEGORY_CYCLE");
+        }
+
+        const sourceParentId = category.parentId;
+        const destination = await tx.category.findMany({
+          where: { parentId, id: { not: id } },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
+        const position = Math.min(requestedPosition, destination.length);
+        destination.splice(position, 0, { id });
+        await tx.category.update({ where: { id }, data: { parentId } });
+        for (const [sortOrder, item] of destination.entries()) {
+          await tx.category.update({
+            where: { id: item.id },
+            data: { sortOrder },
+          });
+        }
+        if (sourceParentId !== parentId) {
+          const source = await tx.category.findMany({
+            where: { parentId: sourceParentId },
+            orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+            select: { id: true },
+          });
+          for (const [sortOrder, item] of source.entries()) {
+            await tx.category.update({
+              where: { id: item.id },
+              data: { sortOrder },
+            });
+          }
+        }
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            action: "category.relocated",
+            resourceType: "Category",
+            resourceId: id,
+            changes: { fromParentId: sourceParentId, parentId, position },
+          },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
+    refreshCategoryViews();
+    return { success: "Catégorie déplacée et ordre mis à jour." };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "CATEGORY_NOT_FOUND")
+      return { error: "Cette catégorie n’existe plus." };
+    if (message === "PARENT_NOT_FOUND")
+      return { error: "La catégorie parente n’existe plus." };
+    if (message === "CATEGORY_CYCLE")
+      return {
+        error: "Ce déplacement créerait une boucle dans l’arborescence.",
+      };
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      return { error: "L’arborescence a changé. Réessayez le déplacement." };
+    }
+    return { error: "Impossible de déplacer la catégorie." };
+  }
 }
 
 export async function deleteCategoryAction(

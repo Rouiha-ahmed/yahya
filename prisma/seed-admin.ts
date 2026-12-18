@@ -1,5 +1,4 @@
 import "dotenv/config";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../src/generated/prisma/client";
 import {
@@ -9,6 +8,7 @@ import {
 } from "../src/server/admin/administrator-initialization";
 import { hashPassword } from "../src/server/auth/password";
 import { readAdminSeedEnvironment } from "../src/server/env-schema";
+import { createPrismaPgAdapter } from "../src/server/prisma-pg";
 
 function safeFailureMessage(error: unknown) {
   if (error instanceof z.ZodError) {
@@ -23,7 +23,7 @@ function safeFailureMessage(error: unknown) {
 async function main() {
   const environment = readAdminSeedEnvironment();
   const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: environment.DATABASE_URL }),
+    adapter: createPrismaPgAdapter(environment.DATABASE_URL),
   });
 
   try {

@@ -232,7 +232,7 @@ function orderReference() {
 export async function createOrder(input: CheckoutInput) {
   const existing = await db.order.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    select: { id: true, reference: true, totalAmount: true },
+    select: { id: true, reference: true, totalAmount: true, currency: true },
   });
   if (existing) return existing;
   const phone = normalizeMoroccanPhone(input.phone);
@@ -242,7 +242,12 @@ export async function createOrder(input: CheckoutInput) {
       async (tx) => {
         const duplicate = await tx.order.findUnique({
           where: { idempotencyKey: input.idempotencyKey },
-          select: { id: true, reference: true, totalAmount: true },
+          select: {
+            id: true,
+            reference: true,
+            totalAmount: true,
+            currency: true,
+          },
         });
         if (duplicate) return duplicate;
         const quote = await calculateQuote(input, tx);
@@ -325,6 +330,7 @@ export async function createOrder(input: CheckoutInput) {
           id: order.id,
           reference: order.reference,
           totalAmount: order.totalAmount,
+          currency: order.currency,
         };
       },
       { isolationLevel: "Serializable", maxWait: 5_000, timeout: 15_000 },
@@ -336,7 +342,12 @@ export async function createOrder(input: CheckoutInput) {
     ) {
       const duplicate = await db.order.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
-        select: { id: true, reference: true, totalAmount: true },
+        select: {
+          id: true,
+          reference: true,
+          totalAmount: true,
+          currency: true,
+        },
       });
       if (duplicate) return duplicate;
     }

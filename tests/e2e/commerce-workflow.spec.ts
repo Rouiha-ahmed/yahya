@@ -38,8 +38,14 @@ test("catalog to checkout to shipment persists and deducts stock once", async ({
   ).toBeVisible({ timeout: 20_000 });
 
   await page.goto("/admin/categories");
-  await page.getByLabel("Nom", { exact: true }).fill(categoryName);
-  await page.getByRole("button", { name: "Créer la catégorie" }).click();
+  await page
+    .getByRole("button", { name: "Nouvelle catégorie racine" })
+    .click();
+  const categoryDialog = page.getByRole("dialog", {
+    name: "Créer une catégorie",
+  });
+  await categoryDialog.getByLabel("Nom", { exact: true }).fill(categoryName);
+  await categoryDialog.getByRole("button", { name: "Créer" }).click();
   await expect(page.getByText("Catégorie créée.")).toBeVisible();
 
   await page.goto("/admin/products/new");

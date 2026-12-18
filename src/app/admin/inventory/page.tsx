@@ -1,11 +1,10 @@
-import { db } from "@/server/db";
+import {
+  InventoryDashboard,
+  type InventoryLine,
+} from "@/components/admin/inventory-dashboard";
 import { requirePermission } from "@/server/auth/guards";
 import { PERMISSIONS } from "@/server/auth/permissions";
-import { adjustInventoryAction } from "@/features/inventory/actions";
-import { formatCasablancaDate } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
+import { db } from "@/server/db";
 
 export default async function InventoryPage() {
   await requirePermission(PERMISSIONS.INVENTORY_READ);
@@ -17,93 +16,91 @@ export default async function InventoryPage() {
         name: true,
         sku: true,
         stockQuantity: true,
+        lowStockThreshold: true,
+        purchaseCost: true,
+        category: { select: { id: true, name: true } },
+        images: {
+          select: { url: true },
+          orderBy: { sortOrder: "asc" },
+          take: 1,
+        },
         variants: {
           where: { isActive: true },
-          select: { id: true, name: true, sku: true, stockQuantity: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            stockQuantity: true,
+            lowStockThreshold: true,
+            purchaseCost: true,
+          },
+          orderBy: { name: "asc" },
         },
       },
-      orderBy: { name: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     db.inventoryMovement.findMany({
       include: {
         product: { select: { name: true, sku: true } },
         variant: { select: { name: true, sku: true } },
+        createdBy: { select: { name: true } },
+        order: { select: { reference: true } },
       },
       orderBy: { createdAt: "desc" },
-      take: 50,
+      take: 500,
     }),
   ]);
+
+  const lines = products.flatMap<InventoryLine>((product) => {
+    const common = {
+      productId: product.id,
+      productName: product.name,
+      categoryId: product.category?.id ?? null,
+      categoryName: product.category?.name ?? "Sans catégorie",
+      imageUrl: product.images[0]?.url ?? "/image-placeholder.svg",
+    };
+    return product.variants.length
+      ? product.variants.map((variant) => ({
+          ...common,
+          id: `${product.id}:${variant.id}`,
+          variantId: variant.id,
+          variantName: variant.name,
+          sku: variant.sku,
+          stock: variant.stockQuantity,
+          threshold: variant.lowStockThreshold,
+          unitCost: variant.purchaseCost ?? product.purchaseCost,
+        }))
+      : [
+          {
+            ...common,
+            id: `${product.id}:base`,
+            variantId: null,
+            variantName: null,
+            sku: product.sku,
+            stock: product.stockQuantity,
+            threshold: product.lowStockThreshold,
+            unitCost: product.purchaseCost,
+          },
+        ];
+  });
+
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-primary text-sm font-medium">Catalogue</p>
-        <h1 className="font-display text-3xl font-extrabold">Inventaire</h1>
-      </div>
-      <form
-        action={adjustInventoryAction}
-        className="bg-card grid gap-3 rounded-2xl border p-5 md:grid-cols-[1fr_160px_1fr_auto]"
-      >
-        <Select name="productId" required>
-          <option value="">Choisir un produit</option>
-          {products.map((product) => (
-            <option key={product.id} value={product.id}>
-              {product.name} · {product.sku} · stock {product.stockQuantity}
-            </option>
-          ))}
-        </Select>
-        <Input name="quantity" type="number" placeholder="+10 ou -2" required />
-        <Input name="reason" placeholder="Motif de l’ajustement" required />
-        <Button>Ajuster</Button>
-      </form>
-      <div className="bg-card overflow-hidden rounded-2xl border">
-        <div className="border-b p-5">
-          <h2 className="font-semibold">Mouvements récents</h2>
-        </div>
-        {movements.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-muted-foreground text-xs">
-                <tr>
-                  <th className="p-4">Produit</th>
-                  <th className="p-4">Type</th>
-                  <th className="p-4">Quantité</th>
-                  <th className="p-4">Motif</th>
-                  <th className="p-4">Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movements.map((movement) => (
-                  <tr key={movement.id} className="border-t">
-                    <td className="p-4">
-                      <p className="font-semibold">{movement.product.name}</p>
-                      <p className="text-muted-foreground text-xs">
-                        {movement.variant?.sku ?? movement.product.sku}
-                      </p>
-                    </td>
-                    <td className="p-4">{movement.type}</td>
-                    <td
-                      className={`p-4 font-bold ${movement.quantity > 0 ? "text-primary" : "text-destructive"}`}
-                    >
-                      {movement.quantity > 0 ? "+" : ""}
-                      {movement.quantity}
-                    </td>
-                    <td className="text-muted-foreground p-4">
-                      {movement.reason ?? "—"}
-                    </td>
-                    <td className="text-muted-foreground p-4 text-xs">
-                      {formatCasablancaDate(movement.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-muted-foreground p-10 text-center text-sm">
-            Aucun mouvement.
-          </p>
-        )}
-      </div>
-    </div>
+    <InventoryDashboard
+      lines={lines}
+      movements={movements.map((movement) => ({
+        id: movement.id,
+        productName: movement.product.name,
+        variantName: movement.variant?.name ?? null,
+        sku: movement.variant?.sku ?? movement.product.sku,
+        type: movement.type,
+        quantity: movement.quantity,
+        quantityBefore: movement.quantityBefore,
+        quantityAfter: movement.quantityAfter,
+        reason: movement.reason,
+        reference: movement.order?.reference ?? movement.reference,
+        actorName: movement.createdBy?.name ?? "Système",
+        createdAt: movement.createdAt.toISOString(),
+      }))}
+    />
   );
 }

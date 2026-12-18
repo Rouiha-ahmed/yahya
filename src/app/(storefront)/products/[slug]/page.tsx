@@ -5,7 +5,8 @@ import { db } from "@/server/db";
 import { ProductActions } from "@/components/storefront/product-actions";
 import { ProductCard } from "@/components/storefront/product-card";
 import { formatMoney } from "@/lib/utils";
-import { StoreImage } from "@/components/ui/store-image";
+import { ProductViewEvent } from "@/components/storefront/analytics-events";
+import { ProductImageGallery } from "@/components/storefront/product-image-gallery";
 
 export async function generateMetadata({
   params,
@@ -62,49 +63,36 @@ export default async function ProductPage({
           }
         : {}),
     },
-    include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
+    include: {
+      images: { orderBy: { sortOrder: "asc" }, take: 1 },
+      variants: { where: { isActive: true }, select: { stockQuantity: true } },
+    },
     take: 4,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
   });
   return (
     <>
+      <ProductViewEvent
+        event={{
+          currency: "MAD",
+          value: (product.salePrice ?? product.regularPrice) / 100,
+          items: [
+            {
+              id: product.id,
+              name: product.name,
+              category: product.category?.name,
+              quantity: 1,
+              unitPrice: (product.salePrice ?? product.regularPrice) / 100,
+            },
+          ],
+        }}
+      />
       <section className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-2 lg:px-8">
-        <div>
-          <div className="bg-muted relative aspect-square overflow-hidden rounded-3xl">
-            {product.images[0] ? (
-              <StoreImage
-                src={product.images[0].url}
-                alt={product.images[0].altText || product.name}
-                fill
-                priority
-                className="object-cover"
-                sizes="(max-width: 1024px) 100vw, 50vw"
-              />
-            ) : (
-              <div className="text-muted-foreground flex h-full items-center justify-center">
-                Aucune image
-              </div>
-            )}
-          </div>
-          {product.images.length > 1 && (
-            <div className="mt-3 grid grid-cols-5 gap-3">
-              {product.images.slice(1, 6).map((image) => (
-                <div
-                  key={image.id}
-                  className="bg-muted relative aspect-square overflow-hidden rounded-xl"
-                >
-                  <StoreImage
-                    src={image.url}
-                    alt={image.altText || product.name}
-                    fill
-                    className="object-cover"
-                    sizes="120px"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <ProductImageGallery
+          key={product.id}
+          images={product.images}
+          productName={product.name}
+        />
         <div className="lg:py-6">
           <p className="text-primary text-xs font-bold tracking-[0.2em] uppercase">
             {product.category?.name ?? "Sélection Glow"}
@@ -136,6 +124,7 @@ export default async function ProductPage({
               regularPrice: product.regularPrice,
               salePrice: product.salePrice,
               imageUrl: product.images[0]?.url,
+              category: product.category?.name,
               variants: product.variants,
             }}
           />

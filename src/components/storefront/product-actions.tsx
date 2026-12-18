@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useCartStore } from "@/stores/cart-store";
 import { formatMoney } from "@/lib/utils";
+import { trackAddToCart } from "@/features/analytics/client";
 
 type Variant = {
   id: string;
@@ -31,6 +32,7 @@ export function ProductActions({
     regularPrice: number;
     salePrice: number | null;
     imageUrl?: string;
+    category?: string;
     variants: Variant[];
   };
 }) {
@@ -67,6 +69,19 @@ export function ProductActions({
       quantity,
       maxStock,
       variantName: variant?.name,
+    });
+    trackAddToCart({
+      currency: "MAD",
+      value: (unitPrice * quantity) / 100,
+      items: [
+        {
+          id: product.id,
+          name: product.name,
+          category: product.category,
+          quantity,
+          unitPrice: unitPrice / 100,
+        },
+      ],
     });
     toast.success("Produit ajouté au panier");
     if (buyNow) router.push("/checkout");

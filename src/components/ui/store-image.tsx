@@ -19,6 +19,7 @@ export function StoreImage({
   fill = false,
   priority = false,
   className,
+  onError,
   ...props
 }: StoreImageProps) {
   const [failedSource, setFailedSource] = useState<string | null>(null);
@@ -35,7 +36,12 @@ export function StoreImage({
       fill={fill}
       priority={priority}
       unoptimized={failed || isRemote || props.unoptimized}
-      onError={() => setFailedSource(src)}
+      onError={(event) => {
+        if (!failed) {
+          setFailedSource(src);
+          onError?.(event);
+        }
+      }}
       className={cn(fill && "absolute inset-0 size-full", className)}
     />
   );
